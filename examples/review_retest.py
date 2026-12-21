@@ -8,4 +8,4 @@ def apply_discount(price, discount_percent):
 
 def has_passed_quiz(score, pass_mark=50):
     """A score equal to or greater than the pass mark must pass the quiz."""
-    return score > pass_mark
+    return score >= pass_mark

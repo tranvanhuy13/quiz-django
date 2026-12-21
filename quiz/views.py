@@ -127,9 +127,19 @@ class QuizViewSet(ViewSet):
         result_data = Result.objects.get(quiz_id=quiz_id)
         correct_answer = result_data.score
         total_questions = Utils.get_size(quiz_id)
+        score_percentage = (
+            round(correct_answer // total_questions * 100, 2)
+            if total_questions else 0
+        )
+        passed = (
+            correct_answer * 100 > total_questions * 60
+            if total_questions else False
+        )
 
         return Response({
             "time_seconds": result_data.time_taken,
             "correct_answer": correct_answer,
             "incorrect_answers": total_questions - correct_answer,
+            "score_percentage": score_percentage,
+            "passed": passed,
         }, status=status.HTTP_200_OK)

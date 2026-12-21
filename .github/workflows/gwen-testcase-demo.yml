@@ -1,0 +1,81 @@
+name: Gwen testcase demo checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  demo-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ruff==0.17.8 mypy==2.5.0
+      - name: Check standalone fixture and write CI context
+        shell: python
+        env:
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CI_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          reports = Path('gwen-demo-reports')
+          reports.mkdir(exist_ok=True)
+          sha = os.environ['CI_HEAD_SHA']
+          summary = {
+              'schema_version': 1,
+              'head_sha': sha,
+              'head_repository': os.environ['CI_HEAD_REPOSITORY'],
+              'scope': 'Standalone demo fixture only; not Django application CI',
+              'checks': [],
+              'findings': [],
+          }
+          checks = [
+              ('ruff', [sys.executable, '-m', 'ruff', 'check', '--isolated',
+                        '--output-format=json', 'gwen_testcase_demo.py', 'test_gwen_demo_baseline.py']),
+              ('mypy', [sys.executable, '-m', 'mypy', '--follow-imports=skip',
+                        '--ignore-missing-imports', 'gwen_testcase_demo.py']),
+              ('unittest', [sys.executable, '-m', 'unittest', '-v', 'test_gwen_demo_baseline']),
+          ]
+          failed = False
+          for tool, command in checks:
+              try:
+                  result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+                  output = result.stdout + result.stderr
+                  code = result.returncode
+                  status = 'passed' if code == 0 else 'failed'
+                  if tool == 'ruff':
+                      for finding in json.loads(result.stdout or '[]')[:20]:
+                          summary['findings'].append({
+                              'tool': tool, 'rule_id': finding['code'],
+                              'path': Path(finding['filename']).name,
+                              'line': finding['location']['row'],
+                              'message': finding['message'], 'head_sha': sha,
+                          })
+              except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
+                  output, code, status = str(exc), None, 'error'
+              (reports / f'{tool}.log').write_text(output[:16000], encoding='utf-8')
+              summary['checks'].append({'tool': tool, 'status': status, 'exit_code': code})
+              failed |= status != 'passed'
+              print(f'{tool}: {status}')
+          (reports / '00-summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
+          sys.exit(int(failed))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gwen-ci-context
+          path: gwen-demo-reports/
+          if-no-files-found: warn
+          retention-days: 3

@@ -3,7 +3,7 @@
 
 def apply_discount(price, discount_percent):
     """Apply a 0-100 percentage: price=100 and discount_percent=20 should return 80."""
-    return price * (1 - discount_percent)
+    return price * (1 - discount_percent / 100)
 
 
 def has_passed_quiz(score, pass_mark=50):
